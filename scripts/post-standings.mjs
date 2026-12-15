@@ -177,7 +177,7 @@ function renderPng() {
   const html = join(OUT_DIR, `${base}.html`);
   const png = join(OUT_DIR, `${base}.png`);
   writeFileSync(html, BRACKET ? bracketHtml() : buildHtml());
-  const height = BRACKET ? 700 : 150 + st.length * 41 + 60;
+  const height = BRACKET ? 712 : 150 + st.length * 41 + 60;
   execFileSync(CHROME, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2",
     `--window-size=660,${height}`, `--screenshot=${png}`, `file:///${html.replace(/\\/g, "/")}`], { stdio: "ignore" });
   return png;
