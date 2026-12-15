@@ -2,6 +2,7 @@
 import Base from "../layouts/Base.astro";
 import PageHeader from "../components/PageHeader.astro";
 import ManagerChip from "../components/ManagerChip.astro";
+import PlayoffBracket from "../components/PlayoffBracket.astro";
 import { meta, seasons, managers, headToHead, managerColor, fmt, signed, record } from "../lib/data.js";
 
 // /live = "this week": where the race stands, what just happened, what's next.
@@ -95,6 +96,8 @@ const rules = [
           <a href="/standings" class="chip">Full table · all-play · luck →</a>
         </div>
       </PageHeader>
+
+      {s.bracket && <PlayoffBracket season={liveSeason} bracket={s.bracket} />}
 
       <section class="section-sm">
         <div class="wrap grid cols-2">

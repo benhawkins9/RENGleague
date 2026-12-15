@@ -6,6 +6,7 @@
 //   node scripts/post-standings.mjs --post --notes       # also append the emoji weekly notes
 //   node scripts/post-standings.mjs --post --no-caption  # bare image, no text at all
 //   node scripts/post-standings.mjs --post --no-image    # text-only table (fallback if Chrome is missing)
+//   node scripts/post-standings.mjs --bracket [--post]   # playoff bracket image instead of the standings table
 //
 // Run `npm run data` first so src/data/league.json has the latest week.
 // Auth: gitignored .sleeper-token (JWT). Sleeper reissues an expired token in the
@@ -18,7 +19,7 @@ import { execFileSync } from "node:child_process";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Set(process.argv.slice(2));
-const POST = args.has("--post"), IMAGE = !args.has("--no-image"), NOTES = args.has("--notes"), CAPTION = !args.has("--no-caption");
+const POST = args.has("--post"), IMAGE = !args.has("--no-image"), NOTES = args.has("--notes"), CAPTION = !args.has("--no-caption"), BRACKET = args.has("--bracket");
 const CHROME = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const OUT_DIR = join(ROOT, "data", "chat-posts");
 mkdirSync(OUT_DIR, { recursive: true });
@@ -31,6 +32,8 @@ const LEAGUE_ID = S.leagueId;
 const wk = S.weeksPlayed;
 if (!wk) { console.error(`${season}: no weeks played yet — nothing to post.`); process.exit(1); }
 const st = S.standings; // already sorted by seed
+const B = S.bracket;
+if (BRACKET && !B) { console.error("No bracket yet: it appears once Week 14 is final."); process.exit(1); }
 const name = (r) => r.teamName.trim();
 const f2 = (n) => n.toFixed(2);
 const thisWeek = (r) => r.weekly.find((w) => w.week === wk);
@@ -64,6 +67,7 @@ function standouts() {
 
 // ---------- text summary ----------
 function buildText() {
+  if (BRACKET) return CAPTION ? bracketCaption() : "";
   if (!CAPTION && IMAGE && !NOTES) return "";
   const lines = [`Standings after Week ${wk}.`];
   if (!IMAGE) {
@@ -136,11 +140,44 @@ tr.cut td{border-bottom:2px dashed #ffb84d}
 </div></body></html>`;
 }
 
+function bracketCaption() {
+  const names = (a) => a.map((t) => t.teamName).join(", ");
+  if (B.finalsFinal) return `🏆 ${B.finalists[0].teamName} wins the ${season} title.`;
+  if (B.playinFinal) return `${season} final: ${names(B.finalists)}. Highest combined score over Weeks ${B.finalsWeeks.join(" and ")} wins. Ignore H2H in Sleeper.`;
+  return `${season} playoff bracket. Byes: ${names(B.byes)}. Seeds 3-6 set your lineups: the top 2 scores in Week ${B.playInWeek} advance. Ignore H2H in Sleeper.`;
+}
+
+function bracketHtml() {
+  const p = (n) => (n == null ? "" : f2(n));
+  const rec = (t) => `${t.w}-${t.l}${t.t ? "-" + t.t : ""} · ${t.vp} VP`;
+  const row = (t, cls, end) => `<div class="r ${cls}"><b class="s">${t.seed}</b><span class="nm">${t.teamName}<i>${rec(t)}</i></span><span class="e">${end}</span></div>`;
+  const [a, b] = B.finalsWeeks;
+  const open = ["Week 15 top score", "Week 15 2nd score"].slice(0, 4 - B.finalists.length);
+  return `<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#0f1115;font-family:"Segoe UI",Arial,sans-serif;color:#e8eaf0;width:660px}
+.card{padding:22px 24px 18px}
+h1{margin:0 0 16px;font-size:22px}h1 span{color:#ffb84d}
+h2{font-size:15px;margin:16px 0 8px;color:#e8eaf0}h2 small{color:#8a90a2;font-weight:400;font-size:13px;margin-left:6px}
+.r{display:flex;align-items:center;gap:12px;background:#171a22;border:1px solid #2a2f3d;border-radius:8px;padding:8px 14px;margin-bottom:6px;font-size:16px;height:26px}
+.s{width:14px;color:#8a90a2}.nm{flex:1;font-weight:600;white-space:nowrap}.nm i{font-style:normal;font-weight:400;color:#8a90a2;font-size:13px;margin-left:10px}
+.e{font-weight:700;font-variant-numeric:tabular-nums}
+.bye{border-color:#7a5c2a}.bye .s,.bye .e{color:#ffb84d}.adv{border-color:#2f7a57}.adv .e{color:#5ee0a0}.out{opacity:.5}.open{border-style:dashed}.open .nm{color:#8a90a2}
+.foot{color:#8a90a2;font-size:13px;margin-top:14px;display:flex;justify-content:space-between}
+</style></head><body><div class="card">
+<h1>RENG <span>${season} Playoff Bracket</span></h1>
+<h2 style="margin-top:0">First-round byes <small>straight to the final</small></h2>${B.byes.map((t) => row(t, "bye", "BYE")).join("")}
+<h2>Week ${B.playInWeek} shootout <small>top 2 scores advance</small></h2>${B.playin.map((t) => row(t, t.advanced === true ? "adv" : t.advanced === false ? "out" : "", p(t.points))).join("")}
+<h2>The final <small>Weeks ${a} + ${b}, highest combined score wins</small></h2>${B.finalists.map((t, i) => row(t, B.finalsFinal && i === 0 ? "bye" : "", p(t.total))).join("")}${open.map((o) => `<div class="r open"><b class="s"></b><span class="nm">${o}</span></div>`).join("")}
+<div class="foot"><span>Ignore H2H in Sleeper</span><span>rengleague.com</span></div>
+</div></body></html>`;
+}
+
 function renderPng() {
-  const html = join(OUT_DIR, `standings-wk${wk}.html`);
-  const png = join(OUT_DIR, `standings-wk${wk}.png`);
-  writeFileSync(html, buildHtml());
-  const height = 150 + st.length * 41 + 60;
+  const base = BRACKET ? `bracket-${season}` : `standings-wk${wk}`;
+  const html = join(OUT_DIR, `${base}.html`);
+  const png = join(OUT_DIR, `${base}.png`);
+  writeFileSync(html, BRACKET ? bracketHtml() : buildHtml());
+  const height = BRACKET ? 700 : 150 + st.length * 41 + 60;
   execFileSync(CHROME, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2",
     `--window-size=660,${height}`, `--screenshot=${png}`, `file:///${html.replace(/\\/g, "/")}`], { stdio: "ignore" });
   return png;
@@ -166,7 +203,7 @@ async function gql(op, query, variables = {}) {
 
 async function uploadPng(path) {
   const fd = new FormData();
-  fd.append("file", new Blob([readFileSync(path)], { type: "image/png" }), `Week ${wk}.png`);
+  fd.append("file", new Blob([readFileSync(path)], { type: "image/png" }), BRACKET ? `${season} Playoff Bracket.png` : `Week ${wk}.png`);
   const res = await fetch("https://sleeper.com/upload", { method: "POST", headers: H(), body: fd });
   if (!res.ok) throw new Error(`upload HTTP ${res.status}: ${await res.text()}`);
   const u = await res.json(); // {filename,filesize,height,width,mimetype,url,url_original}
@@ -189,7 +226,7 @@ if (args.has("--once") && (wk <= lastWk || wk > (S.regSeasonWeeks || 14))) {
 }
 const text = buildText();
 const png = IMAGE ? renderPng() : null;
-console.log(`--- ${season} Week ${wk} post ${POST ? "(POSTING)" : "(dry run)"} ---\n${text}\n---`);
+console.log(`--- ${season} ${BRACKET ? "playoff bracket" : `Week ${wk}`} post ${POST ? "(POSTING)" : "(dry run)"} ---\n${text}\n---`);
 if (png) console.log(`image: ${png}`);
 if (!POST) { console.log("Dry run. Re-run with --post to send."); process.exit(0); }
 
@@ -198,5 +235,6 @@ const file = png ? await uploadPng(png) : null;
 if (file) console.log(`uploaded file_id ${file.file_id} -> ${file.url}`);
 const m = await postMessage(text, file);
 console.log(`POSTED message ${m.message_id} as ${m.author_display_name} at ${new Date(+m.created).toISOString()}`);
+if (BRACKET) process.exit(0); // last-posted.json only tracks the weekly standings
 const posted = existsSync(lastPath) ? JSON.parse(readFileSync(lastPath, "utf8")) : {};
 writeFileSync(lastPath, JSON.stringify({ ...posted, [season]: wk }, null, 2));

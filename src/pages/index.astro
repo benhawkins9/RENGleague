@@ -3,6 +3,7 @@ import Base from "../layouts/Base.astro";
 import StatCard from "../components/StatCard.astro";
 import RankBars from "../components/RankBars.astro";
 import ManagerChip from "../components/ManagerChip.astro";
+import PlayoffBracket from "../components/PlayoffBracket.astro";
 import {
   meta, seasons, completedSeasons, allTimeStandings, records,
   managers, getManager, managerColor, managerName, avatarUrl, championPhotos, fmt, pct, record,
@@ -18,6 +19,10 @@ const champs = [...completedSeasons].reverse().map((s) => ({
 }));
 const reigning = champs[0];
 const pastChamps = champs.slice(1);
+
+// this season's bracket (null until Week 14 is final)
+const liveSeason = meta.upcomingSeason;
+const bracket = seasons[liveSeason]?.bracket;
 
 // hero facts
 const totalGames = allTimeStandings.reduce((a, m) => a + m.allTime.w + m.allTime.l + m.allTime.t, 0);
@@ -86,6 +91,8 @@ const sections = [
       </div>
     </div>
   </section>
+
+  {bracket && <PlayoffBracket season={liveSeason} bracket={bracket} />}
 
   <!-- CHAMPIONS -->
   <section class="section-sm">

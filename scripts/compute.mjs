@@ -322,6 +322,29 @@ for (const season of SEASONS) {
     }
   }
 
+  // ---- current-season bracket: appears once Week 14 is final, fills in as playoff weeks are played ----
+  const weekFinal = (wk) => isComplete || (String(state.season) === String(season) && state.week > wk);
+  const started = (wk) => allWeeks.includes(wk);
+  let bracket = null;
+  if (season === SEASONS[SEASONS.length - 1] && regWeeks.length === REG_WEEKS && weekFinal(REG_WEEKS) && standings.length >= 6) {
+    const slim = (r) => ({ seed: r.seed, managerId: r.managerId, teamName: r.teamName.trim(), w: r.w, l: r.l, t: r.t, vp: r.vp });
+    const playinFinal = started(PLAYIN_WEEK) && weekFinal(PLAYIN_WEEK);
+    const playin = standings.slice(2, 6).map((r) => ({ ...slim(r), points: started(PLAYIN_WEEK) ? round(ptsAt(r, PLAYIN_WEEK)) : null }));
+    if (started(PLAYIN_WEEK)) playin.sort((a, b) => b.points - a.points);
+    if (playinFinal) playin.forEach((p, i) => (p.advanced = i < 2));
+    const finalists = [...standings.slice(0, 2), ...(playinFinal ? playin.slice(0, 2).map((p) => standings.find((r) => r.managerId === p.managerId)) : [])]
+      .map((r) => {
+        const wk = Object.fromEntries(FINALS_WEEKS.map((w) => [w, started(w) ? round(ptsAt(r, w)) : null]));
+        return { ...slim(r), wk, total: started(FINALS_WEEKS[0]) ? round(FINALS_WEEKS.reduce((a, w) => a + ptsAt(r, w), 0)) : null };
+      });
+    if (started(FINALS_WEEKS[0])) finalists.sort((a, b) => b.total - a.total);
+    bracket = {
+      playInWeek: PLAYIN_WEEK, finalsWeeks: FINALS_WEEKS, playinFinal,
+      finalsFinal: FINALS_WEEKS.every((w) => started(w) && weekFinal(w)),
+      byes: standings.slice(0, 2).map(slim), playin, finalists,
+    };
+  }
+
   const pointsKing = [...teamRows].sort((a, b) => b.pf - a.pf)[0];
 
   // draft board
@@ -414,7 +437,7 @@ for (const season of SEASONS) {
     season, leagueId: league.league_id, name: league.name, status: league.status,
     weeksPlayed: regWeeks.length, isComplete,
     regSeasonWeeks: REG_WEEKS,
-    standings: standingsOut, power, playoffs, champion, runnerUp, upNext,
+    standings: standingsOut, power, playoffs, bracket, champion, runnerUp, upNext,
     pointsKing: pointsKing ? { managerId: pointsKing.managerId, teamName: pointsKing.teamName, pf: pointsKing.pf } : null,
     draftType: drafts[0]?.type || null, auctionBudget: drafts[0]?.settings?.budget || null,
     draftBoard, transactions: { total: txAll.length, trades: tradeCount },
