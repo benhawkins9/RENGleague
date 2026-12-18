@@ -27,11 +27,99 @@ const rookieBoards = [...meta.seasonOrder].reverse()
       .map((round) => ({ round, picks: picks.filter((p) => p.round === round).sort((a, b) => a.pickNo - b.pickNo) }));
     return { season, rounds, totalPicks: picks.length, upcoming: season === meta.upcomingSeason, best: draft.bestByYear?.[season]?.[0] || null };
   });
+
+// next rookie draft's order (appears once the regular season is final)
+const DO = seasons[meta.currentSeason]?.draftOrder || null;
+const ord = (n) => n + (["th", "st", "nd", "rd"][((n % 100) - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+const doPicks = DO ? [...DO.picks, ...(DO.playoffPicks || [])] : [];
+const doBoard = DO
+  ? Array.from({ length: DO.rounds }, (_, i) => i + 1).map((round) => ({
+      round,
+      picks: doPicks.map((p) => {
+        const t = p.traded.find((x) => x.round === round);
+        return { slot: `${round}.${String(p.pick).padStart(2, "0")}`, origId: p.managerId, ownerId: t ? t.ownerId : p.managerId, via: t ? p.teamName : null };
+      }),
+    }))
+  : [];
+const doTradedCount = doBoard.reduce((a, r) => a + r.picks.filter((p) => p.via).length, 0);
 ---
 
 <Base active="draft" title="The Wire" description="FAAB, the waiver wire, the startup auction, and rookie drafts for the RENG dynasty league.">
   <PageHeader eyebrow="How the dynasty gets built" title="The Wire"
     sub="In a dynasty league, titles are won on the waiver wire and at the auction table. FAAB spent, the best dollar-store pickups, the $200 startup auction — and the rookie drafts, too." />
+
+  <!-- ===================== NEXT DRAFT ORDER ===================== -->
+  {DO && (
+    <section class="section-sm" style="padding-top:6px">
+      <div class="wrap">
+        <div class="row between wrap-gap" style="align-items:flex-end">
+          <div>
+            <div class="eyebrow">On the clock</div>
+            <h2 class="section-title" style="font-size:clamp(22px,3vw,30px)">🎯 {DO.draftSeason} Rookie Draft Order</h2>
+          </div>
+          <span class="chip gold">{DO.playoffPicks ? "All 12 picks set" : `Picks 1–${DO.picks.length} set · ${DO.picks.length + 1}–12 after the finals`}</span>
+        </div>
+        <p class="section-sub" style="margin:8px 0 18px">
+          The six teams that missed the playoffs pick first, <b>lowest Max PF first</b> (Sleeper's Max PF, weeks 1–14), so tanking a lineup doesn't buy a better pick.
+          The playoff teams pick 7–12 by place of finish, and the champion picks last. Traded picks show <b>who owns the pick now</b>, via the team it came from.
+        </p>
+
+        <div class="grid cols-2" style="align-items:start">
+          <div class="panel panel-pad">
+            <h3 style="font-size:16px;margin-bottom:12px">Picks 1–{DO.picks.length}: the non-playoff teams</h3>
+            <div class="do-head dim"><span>Pick</span><span>Team</span><span>Finish</span><span style="text-align:right">Max PF</span></div>
+            {DO.picks.map((p) => (
+              <div class="do-row" style={`--c:${managerColor(p.managerId)}`}>
+                <span class="num do-pick">{p.pick}</span>
+                <ManagerChip id={p.managerId} name={p.teamName} size={26}
+                  sub={p.traded.find((t) => t.round === 1) ? `1st owned by ${managerName(p.traded.find((t) => t.round === 1).ownerId)}` : `${p.w}-${p.l}${p.t ? `-${p.t}` : ""}`} />
+                <span class="dim do-fin">{ord(p.finish)}</span>
+                <span class="num do-max">{p.maxPF.toFixed(2)}</span>
+              </div>
+            ))}
+            {DO.playoffPicks
+              ? DO.playoffPicks.map((p) => (
+                  <div class="do-row" style={`--c:${managerColor(p.managerId)}`}>
+                    <span class="num do-pick">{p.pick}</span>
+                    <ManagerChip id={p.managerId} name={p.teamName} size={26} sub={p.pick === 12 ? "🏆 Champion" : "Playoff team"} />
+                    <span class="dim do-fin">{ord(13 - p.pick)}</span>
+                    <span class="num do-max dim">—</span>
+                  </div>
+                ))
+              : (
+                <div class="do-tbd dim">
+                  <b style="color:var(--text)">Picks 7–12:</b> {DO.playoffTeams.map((t) => t.teamName).join(", ")}. The order is set when the finals end (Week 17).
+                </div>
+              )}
+          </div>
+
+          <div class="panel panel-pad">
+            <div class="row between" style="margin-bottom:12px;gap:10px;flex-wrap:wrap">
+              <h3 style="font-size:16px;margin:0">Every pick, by round</h3>
+              {doTradedCount > 0 && <span class="chip">{doTradedCount} traded</span>}
+            </div>
+            <div class="rounds">
+              {doBoard.map(({ round, picks }) => (
+                <div class="round">
+                  <div class="round-label num">R{round}</div>
+                  <div class="do-picks">
+                    {picks.map((p) => (
+                      <div class={`do-slot${p.via ? " do-traded" : ""}`} style={`--mc:${managerColor(p.ownerId)}`}>
+                        <span class="dp-no num">{p.slot}</span>
+                        <span class="do-owner">{managerName(p.ownerId)}</span>
+                        {p.via && <span class="do-via">via {p.via}</span>}
+                      </div>
+                    ))}
+                    {!DO.playoffPicks && <div class="do-slot do-later"><span class="dp-no num">{round}.07–{round}.12</span><span class="do-owner dim">Playoff teams</span></div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )}
 
   <!-- ===================== FAAB & WAIVERS ===================== -->
   <section class="section-sm" style="padding-top:6px">
@@ -200,6 +288,20 @@ const rookieBoards = [...meta.seasonOrder].reverse()
   </section>
 
   <style>
+    .do-head, .do-row { display: grid; grid-template-columns: 34px 1fr 52px 74px; align-items: center; gap: 10px; }
+    .do-head { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; padding: 0 0 6px; border-bottom: 1px solid var(--line); }
+    .do-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .do-pick { font-weight: 700; font-size: 18px; color: var(--c); text-align: center; }
+    .do-fin { font-size: 12.5px; }
+    .do-max { font-weight: 700; font-size: 14.5px; text-align: right; }
+    .do-tbd { font-size: 12.5px; padding-top: 12px; line-height: 1.5; }
+    .do-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 7px; }
+    .do-slot { display: flex; flex-direction: column; gap: 1px; padding: 6px 9px 6px 8px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); border-left: 2.5px solid var(--mc); min-width: 0; }
+    .do-traded { background: color-mix(in srgb, var(--gold, #ffcf4a) 7%, var(--panel)); border-color: rgba(255,207,74,.28); border-left-color: var(--mc); }
+    .do-later { border-left-color: var(--line); border-style: dashed; }
+    .do-owner { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .do-via { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
     .deal-row { display: grid; grid-template-columns: 16px 44px 1fr auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
     .deal-row:last-child { border: none; }
     .dr-idx { color: var(--faint); font-weight: 700; font-size: 12px; }

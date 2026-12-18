@@ -345,6 +345,53 @@ for (const season of SEASONS) {
     };
   }
 
+  // ---- next rookie draft order (league rule): the 6 non-playoff teams pick 1-6 by REVERSE Max PF
+  // (Sleeper's own figure, weeks 1-14), then the playoff teams by place of finish (champion picks last).
+  // Sleeper's roster `ppts` keeps adding playoff weeks once they're scored (playoff_week_start = 0 here),
+  // so it's frozen to src/data/max-pf/<season>.json while Week 14 is still the last scored week.
+  let draftOrder = null;
+  if (bracket) {
+    const snapPath = join(ROOT, "src", "data", "max-pf", `${season}.json`);
+    if (!existsSync(snapPath) && league.settings?.last_scored_leg === REG_WEEKS) {
+      mkdirSync(dirname(snapPath), { recursive: true });
+      const snapOut = Object.fromEntries(rosters.filter((r) => r.owner_id).map((r) => [r.owner_id, round((r.settings?.ppts || 0) + (r.settings?.ppts_decimal || 0) / 100)]));
+      writeFileSync(snapPath, JSON.stringify(snapOut, null, 2) + "\n");
+    }
+    const snap = existsSync(snapPath) ? JSON.parse(readFileSync(snapPath, "utf8")) : null;
+    const maxPF = (r) => (snap && snap[r.managerId] != null ? snap[r.managerId] : round(r.optimal));
+    const draftSeason = Number(season) + 1;
+    const rounds = league.settings?.draft_rounds || 4;
+    const managerToRoster = Object.fromEntries(Object.entries(rosterToManager).map(([rid, mid]) => [mid, Number(rid)]));
+    const pickOwner = {}; // `${round}|${origRoster}` -> owner roster
+    for (const tp of tradedPicks) if (Number(tp.season) === draftSeason) pickOwner[`${tp.round}|${tp.roster_id}`] = tp.owner_id;
+    const traded = (mid) => {
+      const rid = managerToRoster[mid];
+      const out = [];
+      for (let rd = 1; rd <= rounds; rd++) {
+        const o = pickOwner[`${rd}|${rid}`];
+        if (o != null && o !== rid) out.push({ round: rd, ownerId: rosterToManager[o] || null });
+      }
+      return out;
+    };
+    const row = (r, pick) => ({
+      pick, managerId: r.managerId, teamName: r.teamName.trim(), finish: r.seed, w: r.w, l: r.l, t: r.t,
+      maxPF: maxPF(r), traded: traded(r.managerId),
+    });
+    const lottery = standings.slice(6).sort((a, b) => maxPF(a) - maxPF(b) || b.seed - a.seed).map((r, i) => row(r, i + 1));
+    // playoff finish: finals total ranks 1-4, then the two shootout losers by their Week-15 score
+    let playoffPicks = null;
+    if (bracket.finalsFinal) {
+      const finishOrder = [...bracket.finalists.map((f) => f.managerId), ...bracket.playin.filter((p) => !p.advanced).map((p) => p.managerId)];
+      playoffPicks = finishOrder.map((mid, i) => row(standings.find((r) => r.managerId === mid), 12 - i)).sort((a, b) => a.pick - b.pick);
+    }
+    draftOrder = {
+      draftSeason, rounds, source: snap ? "sleeper" : "computed",
+      picks: lottery,
+      playoffPicks,
+      playoffTeams: standings.slice(0, 6).map((r) => ({ managerId: r.managerId, teamName: r.teamName.trim(), seed: r.seed, traded: traded(r.managerId) })),
+    };
+  }
+
   const pointsKing = [...teamRows].sort((a, b) => b.pf - a.pf)[0];
 
   // draft board
@@ -437,7 +484,7 @@ for (const season of SEASONS) {
     season, leagueId: league.league_id, name: league.name, status: league.status,
     weeksPlayed: regWeeks.length, isComplete,
     regSeasonWeeks: REG_WEEKS,
-    standings: standingsOut, power, playoffs, bracket, champion, runnerUp, upNext,
+    standings: standingsOut, power, playoffs, bracket, draftOrder, champion, runnerUp, upNext,
     pointsKing: pointsKing ? { managerId: pointsKing.managerId, teamName: pointsKing.teamName, pf: pointsKing.pf } : null,
     draftType: drafts[0]?.type || null, auctionBudget: drafts[0]?.settings?.budget || null,
     draftBoard, transactions: { total: txAll.length, trades: tradeCount },
