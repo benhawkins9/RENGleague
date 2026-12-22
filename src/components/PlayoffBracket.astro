@@ -8,12 +8,21 @@ const sub = (t) => `${record(t.w, t.l, t.t)} · ${t.vp} VP`;
 const pts = (n) => (n == null ? "—" : fmt(n, 2));
 const openSlots = Array.from({ length: 4 - b.finalists.length }, (_, i) => i + 1);
 const champ = b.finalsFinal ? b.finalists[0] : null;
+// headline + summary follow the stage: before the shootout, final set, champion crowned
+const through = b.playin.filter((t) => t.advanced === true);
+const firstOut = b.playin.find((t) => t.advanced === false);
+const byeNames = b.byes.map((t) => t.teamName).join(" and ");
+const title = champ ? `${champ.teamName} ${champ.teamName.endsWith("s") ? "win" : "wins"} it all` : b.playinFinal ? "The final is set" : "Playoff Bracket";
 ---
 <section class="section-sm" id="bracket">
   <div class="wrap">
     <div class="eyebrow">The {season} playoffs</div>
-    <h2 class="section-title" style="font-size:clamp(22px,3vw,30px);margin:6px 0 4px">Playoff Bracket</h2>
-    <p class="section-sub" style="margin-bottom:18px">Top 2 seeds get a Week {b.playInWeek} bye. Seeds 3–6 play a one-week shootout, and the two highest scores advance. Then it's a two-week final, and the most combined points wins. Ignore the head-to-head matchups in Sleeper.</p>
+    <h2 class="section-title" style="font-size:clamp(22px,3vw,30px);margin:6px 0 4px">{title}</h2>
+    {b.playinFinal ? (
+      <p class="section-sub" style="margin-bottom:18px"><b>{through.map((t) => t.teamName).join(" and ")}</b> advanced from the Week {b.playInWeek} shootout{firstOut && through.length > 0 && <>, with {firstOut.teamName} missing by {fmt(through[through.length - 1].points - firstOut.points, 2)}</>}. They join {byeNames} in a two-week final: most combined points over Weeks {w1} and {w2} wins. Ignore the head-to-head matchups in Sleeper.</p>
+    ) : (
+      <p class="section-sub" style="margin-bottom:18px">Top 2 seeds get a Week {b.playInWeek} bye. Seeds 3–6 play a one-week shootout, and the two highest scores advance. Then it's a two-week final, and the most combined points wins. Ignore the head-to-head matchups in Sleeper.</p>
+    )}
 
     <div class="pb">
       <div class="panel panel-pad">
@@ -31,7 +40,10 @@ const champ = b.finalsFinal ? b.finalists[0] : null;
           <div class={`pb-row${t.advanced === true ? " adv" : t.advanced === false ? " out" : ""}`}>
             <span class="pb-seed num">{t.seed}</span>
             <ManagerChip id={t.managerId} name={t.teamName} size={30} sub={sub(t)} />
-            <span class="num pb-pts pb-end">{pts(t.points)}</span>
+            <span class="pb-end pb-res">
+              {t.advanced != null && <span class={`chip${t.advanced ? " accent" : ""}`}>{t.advanced ? "ADVANCED" : "OUT"}</span>}
+              <span class="num pb-pts">{pts(t.points)}</span>
+            </span>
           </div>
         ))}
       </div>
@@ -72,6 +84,8 @@ const champ = b.finalsFinal ? b.finalists[0] : null;
   .pb-row.bye .pb-seed { color: var(--gold); }
   .pb-end { margin-left: auto; flex-shrink: 0; }
   .pb-pts { font-weight: 700; }
+  .pb-res { display: flex; align-items: center; gap: 10px; }
+  .pb-row :global(.mc-name) { white-space: normal; }
   .pb-fin { display: grid; grid-template-columns: minmax(0, 1fr) 54px 54px 58px; gap: 8px; font-size: 13px; }
   .pb-fin > .num { text-align: right; }
   .pb-head { padding: 0 13px 6px; font-size: 11.5px; color: var(--muted); }
@@ -84,6 +98,7 @@ const champ = b.finalsFinal ? b.finalists[0] : null;
   @media (max-width: 480px) {
     .pb .panel-pad { padding: 16px 14px; }
     .pb-row, .pb-head { padding-left: 10px; padding-right: 10px; }
+    .pb-res { flex-direction: column; align-items: flex-end; gap: 3px; }
     .pb-fin { grid-template-columns: minmax(0, 1fr) 44px 44px 48px; gap: 5px; font-size: 12px; }
     .pb-fin :global(.mc-name) { white-space: normal; }
   }
